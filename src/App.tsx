@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CandlestickSeries, ColorType, CrosshairMode, createChart,
-  type IChartApi, type UTCTimestamp,
+  type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
 import {
   Activity, BarChart3, Bell, ChevronDown, Clock3, Crosshair,
-  Maximize2, Minus, Plus, RefreshCw, Search, Settings2,
-  TrendingUp, Wifi, WifiOff,
+  Maximize2, Plus, RefreshCw, Search, Settings2,
+  Wifi, WifiOff,
 } from 'lucide-react';
 
 type Candle = { time: UTCTimestamp; open: number; high: number; low: number; close: number };
@@ -50,7 +50,7 @@ function App() {
   const [search, setSearch] = useState('');
   const chartHost = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const seriesRef = useRef<ReturnType<IChartApi['addSeries']> | null>(null);
+  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const market = markets.find((item) => item.symbol === symbol) ?? markets[0];
   const filteredMarkets = useMemo(
     () => markets.filter((item) => `${item.label} ${item.name}`.toLowerCase().includes(search.toLowerCase())),
