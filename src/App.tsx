@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CandlestickSeries, ColorType, CrosshairMode, createChart,
+  CandlestickSeries, ColorType, CrosshairMode, LineSeries, createChart,
   type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
 import {
@@ -48,9 +48,14 @@ function App() {
   const [error, setError] = useState('');
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [search, setSearch] = useState('');
+  const [showSma, setShowSma] = useState(false);
+  const [showEma, setShowEma] = useState(false);
+  const [indicatorsOpen, setIndicatorsOpen] = useState(false);
   const chartHost = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const smaRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const emaRef = useRef<ISeriesApi<'Line'> | null>(null);
   const market = markets.find((item) => item.symbol === symbol) ?? markets[0];
   const filteredMarkets = useMemo(
     () => markets.filter((item) => `${item.label} ${item.name}`.toLowerCase().includes(search.toLowerCase())),
@@ -99,18 +104,42 @@ function App() {
       borderUpColor: '#16c784', borderDownColor: '#ea3943',
       wickUpColor: '#16c784', wickDownColor: '#ea3943',
     });
+    const sma = chart.addSeries(LineSeries, { color: '#f5b942', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: showSma, title: 'SMA 20' });
+    const ema = chart.addSeries(LineSeries, { color: '#8b7cff', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: showEma, title: 'EMA 50' });
     chartRef.current = chart;
     seriesRef.current = series;
+    smaRef.current = sma;
+    emaRef.current = ema;
     const observer = new ResizeObserver(() => chart.timeScale().fitContent());
     observer.observe(chartHost.current);
-    return () => { observer.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null; };
+    return () => { observer.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null; smaRef.current = null; emaRef.current = null; };
   }, []);
 
   useEffect(() => {
     if (!seriesRef.current || candles.length === 0) return;
     seriesRef.current.setData(candles);
+    const smaData = candles.slice(19).map((candle, index) => ({
+      time: candle.time,
+      value: candles.slice(index, index + 20).reduce((sum, item) => sum + item.close, 0) / 20,
+    }));
+    let emaValue = 0;
+    const multiplier = 2 / 51;
+    const emaData = candles.map((candle, index) => {
+      emaValue = index === 0 ? candle.close : candle.close * multiplier + emaValue * (1 - multiplier);
+      return { time: candle.time, value: emaValue };
+    }).slice(49);
+    smaRef.current?.setData(smaData);
+    emaRef.current?.setData(emaData);
     chartRef.current?.timeScale().fitContent();
   }, [candles]);
+
+  useEffect(() => {
+    smaRef.current?.applyOptions({ visible: showSma });
+  }, [showSma]);
+
+  useEffect(() => {
+    emaRef.current?.applyOptions({ visible: showEma });
+  }, [showEma]);
 
   return (
     <main className="app-shell">
@@ -144,13 +173,13 @@ function App() {
           <div className="chart-toolbar">
             <div className="timeframes">{intervals.map((item) => <button key={item.value} onClick={() => setInterval(item.value)} className={interval === item.value ? 'timeframe active' : 'timeframe'}>{item.label}</button>)}</div>
             <div className="toolbar-separator"/>
-            <button className="tool-button active" title="Crosshair"><Crosshair size={16}/></button><button className="tool-button" title="Indicators"><Activity size={16}/><span>Indicators</span></button><button className="tool-button" title="Chart type"><BarChart3 size={16}/></button>
+            <button className="tool-button active" title="Crosshair"><Crosshair size={16}/></button><div className="indicator-control"><button className={showSma || showEma ? "tool-button active" : "tool-button"} title="Indicators" onClick={() => setIndicatorsOpen((open) => !open)}><Activity size={16}/><span>Indicators</span><ChevronDown size={12}/></button>{indicatorsOpen && <div className="indicator-menu"><strong>OVERLAYS</strong><button onClick={() => setShowSma((value) => !value)}><span className="indicator-swatch sma-swatch"/>SMA 20 <span className={showSma ? "indicator-check checked" : "indicator-check"}>{showSma ? "✓" : ""}</span></button><button onClick={() => setShowEma((value) => !value)}><span className="indicator-swatch ema-swatch"/>EMA 50 <span className={showEma ? "indicator-check checked" : "indicator-check"}>{showEma ? "✓" : ""}</span></button></div>}</div><button className="tool-button" title="Chart type"><BarChart3 size={16}/></button>
             <div className="toolbar-spacer"/>
             <button className="tool-button" title="Refresh market data" onClick={() => { setLoading(true); void loadCandles(symbol, interval).then(setCandles).catch((err: Error) => setError(err.message)).finally(() => setLoading(false)); }}><RefreshCw size={15}/></button>
             <button className="tool-button" title="Fullscreen" onClick={() => chartHost.current?.requestFullscreen()}><Maximize2 size={15}/></button>
           </div>
 
-          <div className="chart-title-line"><div><strong>{market.label}</strong><span> · {interval.toUpperCase()}</span><span className="ohlc">{latest ? ` O ${formatPrice(latest.open)}  H ${formatPrice(latest.high)}  L ${formatPrice(latest.low)}  C ${formatPrice(latest.close)}` : ''}</span></div><div className="chart-status">{loading ? <><RefreshCw size={12} className="spin"/> Loading</> : error ? <><WifiOff size={13}/> Feed issue</> : <><Wifi size={13}/> Live connection</>}</div></div>
+          <div className="chart-title-line"><div><strong>{market.label}</strong><span> · {interval.toUpperCase()}</span><span className="active-indicators">{showSma ? "SMA 20 " : ""}{showEma ? "EMA 50" : ""}</span><span className="ohlc">{latest ? ` O ${formatPrice(latest.open)}  H ${formatPrice(latest.high)}  L ${formatPrice(latest.low)}  C ${formatPrice(latest.close)}` : ''}</span></div><div className="chart-status">{loading ? <><RefreshCw size={12} className="spin"/> Loading</> : error ? <><WifiOff size={13}/> Feed issue</> : <><Wifi size={13}/> Live connection</>}</div></div>
           <div className="chart-area"><div ref={chartHost} className="chart-canvas"/>{loading && candles.length === 0 && <div className="chart-overlay"><RefreshCw className="spin" size={22}/><span>Loading market history…</span></div>}{error && candles.length === 0 && <div className="chart-overlay error-overlay"><WifiOff size={22}/><strong>Market data unavailable</strong><span>{error}</span><button onClick={() => { setLoading(true); void loadCandles(symbol, interval).then(setCandles).catch((err: Error) => setError(err.message)).finally(() => setLoading(false)); }}>Try again</button></div>}</div>
           <div className="chart-bottom"><span><Clock3 size={13}/> {lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : 'Waiting for feed'}</span><span>Scroll to zoom · Drag to pan</span><span>UTC</span></div>
         </section>
