@@ -14,3 +14,5 @@
 .drawing-hint{position:absolute;z-index:5;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 12px;border:1px solid #34465d;border-radius:6px;background:#172333;color:#c7d5e8;box-shadow:0 5px 20px #0006;font-size:10px;white-space:nowrap}
 .drawing-hint button{border:0;background:transparent;color:#8fa0b8;font-size:16px;line-height:1;padding:0 2px}
 .chart-area:has(.drawing-hint) .chart-canvas{cursor:crosshair}
+
+.chart-type-menu{width:190px}.chart-type-symbol{width:12px;text-align:center;color:#7fb8f2;font-size:13px}
