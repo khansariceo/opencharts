@@ -71,7 +71,9 @@ export function priceTickSize(price: number | undefined, szDecimals: number): nu
     price !== undefined && price > 0
       ? allowedPriceDecimals(price, szDecimals)
       : Math.max(0, HL_MAX_PERP_DECIMALS - szDecimals);
-  return 10 ** -decimals;
+  // Normalize the decimal representation so strict equality and JSON consumers
+  // do not receive binary floating-point artifacts such as 0.00009999999999999999.
+  return Number((10 ** -decimals).toFixed(decimals));
 }
 
 /** Round `price` to the nearest multiple of `tick` (float-noise free). */
