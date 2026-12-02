@@ -1,0 +1,164 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CandlestickSeries, ColorType, CrosshairMode, createChart,
+  type IChartApi, type UTCTimestamp,
+} from 'lightweight-charts';
+import {
+  Activity, BarChart3, Bell, ChevronDown, Clock3, Crosshair,
+  Maximize2, Minus, Plus, RefreshCw, Search, Settings2,
+  TrendingUp, Wifi, WifiOff,
+} from 'lucide-react';
+
+type Candle = { time: UTCTimestamp; open: number; high: number; low: number; close: number };
+type Market = { symbol: string; label: string; name: string };
+const markets: Market[] = [
+  { symbol: 'BTCUSDT', label: 'BTC / USDT', name: 'Bitcoin' },
+  { symbol: 'ETHUSDT', label: 'ETH / USDT', name: 'Ethereum' },
+  { symbol: 'SOLUSDT', label: 'SOL / USDT', name: 'Solana' },
+  { symbol: 'BNBUSDT', label: 'BNB / USDT', name: 'BNB' },
+  { symbol: 'XRPUSDT', label: 'XRP / USDT', name: 'XRP' },
+  { symbol: 'ADAUSDT', label: 'ADA / USDT', name: 'Cardano' },
+];
+const intervals = [
+  { label: '1m', value: '1m' }, { label: '5m', value: '5m' },
+  { label: '15m', value: '15m' }, { label: '1H', value: '1h' },
+  { label: '4H', value: '4h' }, { label: '1D', value: '1d' },
+  { label: '1W', value: '1w' },
+];
+const formatPrice = (value: number) => value.toLocaleString('en-US', {
+  minimumFractionDigits: value < 1 ? 4 : 2,
+  maximumFractionDigits: value < 1 ? 6 : 2,
+});
+
+async function loadCandles(symbol: string, interval: string): Promise<Candle[]> {
+  const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=500`);
+  if (!response.ok) throw new Error(`Market data request failed (${response.status})`);
+  const rows: unknown[][] = await response.json();
+  return rows.map((row) => ({
+    time: Math.floor(Number(row[0]) / 1000) as UTCTimestamp,
+    open: Number(row[1]), high: Number(row[2]), low: Number(row[3]), close: Number(row[4]),
+  }));
+}
+
+function App() {
+  const [symbol, setSymbol] = useState('BTCUSDT');
+  const [interval, setInterval] = useState('1h');
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [search, setSearch] = useState('');
+  const chartHost = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ReturnType<IChartApi['addSeries']> | null>(null);
+  const market = markets.find((item) => item.symbol === symbol) ?? markets[0];
+  const filteredMarkets = useMemo(
+    () => markets.filter((item) => `${item.label} ${item.name}`.toLowerCase().includes(search.toLowerCase())),
+    [search],
+  );
+  const latest = candles[candles.length - 1];
+  const previous = candles[candles.length - 2];
+  const change = latest && previous ? ((latest.close - previous.close) / previous.close) * 100 : 0;
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const refresh = async (initial = false) => {
+      if (initial) setLoading(true);
+      try {
+        const next = await loadCandles(symbol, interval);
+        if (!active) return;
+        setCandles(next);
+        setError('');
+        setLastUpdated(new Date());
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load market data');
+      } finally {
+        if (active && initial) setLoading(false);
+      }
+    };
+    void refresh(true);
+    timer = setInterval(() => void refresh(), 15000);
+    return () => { active = false; if (timer) clearInterval(timer); };
+  }, [symbol, interval]);
+
+  useEffect(() => {
+    if (!chartHost.current) return;
+    const chart = createChart(chartHost.current, {
+      autoSize: true,
+      layout: { background: { type: ColorType.Solid, color: '#0b0e14' }, textColor: '#8b95a7', fontFamily: 'Inter, ui-sans-serif, system-ui', fontSize: 12 },
+      grid: { vertLines: { color: '#171d28' }, horzLines: { color: '#171d28' } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: '#596579', labelBackgroundColor: '#263246' }, horzLine: { color: '#596579', labelBackgroundColor: '#263246' } },
+      rightPriceScale: { borderColor: '#252d3b', scaleMargins: { top: 0.12, bottom: 0.12 } },
+      timeScale: { borderColor: '#252d3b', timeVisible: true, secondsVisible: false },
+      handleScroll: { mouseWheel: true, pressedMouseMove: true },
+      handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: true },
+    });
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: '#16c784', downColor: '#ea3943',
+      borderUpColor: '#16c784', borderDownColor: '#ea3943',
+      wickUpColor: '#16c784', wickDownColor: '#ea3943',
+    });
+    chartRef.current = chart;
+    seriesRef.current = series;
+    const observer = new ResizeObserver(() => chart.timeScale().fitContent());
+    observer.observe(chartHost.current);
+    return () => { observer.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null; };
+  }, []);
+
+  useEffect(() => {
+    if (!seriesRef.current || candles.length === 0) return;
+    seriesRef.current.setData(candles);
+    chartRef.current?.timeScale().fitContent();
+  }, [candles]);
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="#"><span className="brand-mark"><Activity size={19} /></span><span>Open<span className="brand-accent">Charts</span></span></a>
+        <div className="topbar-center"><span className="live-dot" /> OPEN MARKET TERMINAL <span className="topbar-version">BETA</span></div>
+        <div className="topbar-actions"><button className="icon-button" aria-label="Notifications"><Bell size={17}/></button><button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button><div className="avatar">OC</div></div>
+      </header>
+
+      <section className="workspace">
+        <aside className="watch-panel">
+          <div className="panel-heading"><div><span className="eyebrow">MARKETS</span><h2>Watchlist</h2></div><button className="icon-button small" aria-label="Add market"><Plus size={16}/></button></div>
+          <div className="search-box"><Search size={15}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search markets"/></div>
+          <div className="watch-labels"><span>ASSET</span><span>LAST PRICE</span></div>
+          <div className="market-list">
+            {filteredMarkets.map((item, index) => <button key={item.symbol} className={item.symbol === symbol ? 'market-row selected' : 'market-row'} onClick={() => setSymbol(item.symbol)}>
+              <span className={`coin-icon coin-${index % 5}`}>{item.symbol.slice(0, 1)}</span><span className="market-name"><strong>{item.label}</strong><small>{item.name}</small></span><span className="market-price">{item.symbol === symbol && latest ? formatPrice(latest.close) : '—'}</span>
+            </button>)}
+            {filteredMarkets.length === 0 && <p className="empty-state">No matching markets</p>}
+          </div>
+          <div className="watch-footer"><span className="connection-dot"/><span>Public market feed</span><span className="feed-tag">BINANCE</span></div>
+        </aside>
+
+        <section className="chart-workspace">
+          <div className="instrument-header">
+            <div className="instrument-main"><div className="instrument-icon">{symbol.slice(0, 1)}</div><div><div className="instrument-title">{market.label}<ChevronDown size={14}/></div><div className="instrument-subtitle">{market.name} · Spot Market</div></div></div>
+            <div className="instrument-price">{latest ? <><strong>{formatPrice(latest.close)}</strong><span className={change >= 0 ? 'positive' : 'negative'}>{change >= 0 ? '+' : ''}{change.toFixed(2)}%</span></> : <span className="muted">Loading price…</span>}</div>
+            <div className="market-stats"><div><small>24H HIGH</small><strong>—</strong></div><div><small>24H LOW</small><strong>—</strong></div><div><small>MARKET</small><strong className="positive">OPEN</strong></div></div>
+          </div>
+
+          <div className="chart-toolbar">
+            <div className="timeframes">{intervals.map((item) => <button key={item.value} onClick={() => setInterval(item.value)} className={interval === item.value ? 'timeframe active' : 'timeframe'}>{item.label}</button>)}</div>
+            <div className="toolbar-separator"/>
+            <button className="tool-button active" title="Crosshair"><Crosshair size={16}/></button><button className="tool-button" title="Indicators"><Activity size={16}/><span>Indicators</span></button><button className="tool-button" title="Chart type"><BarChart3 size={16}/></button>
+            <div className="toolbar-spacer"/>
+            <button className="tool-button" title="Refresh market data" onClick={() => { setLoading(true); void loadCandles(symbol, interval).then(setCandles).catch((err: Error) => setError(err.message)).finally(() => setLoading(false)); }}><RefreshCw size={15}/></button>
+            <button className="tool-button" title="Fullscreen" onClick={() => chartHost.current?.requestFullscreen()}><Maximize2 size={15}/></button>
+          </div>
+
+          <div className="chart-title-line"><div><strong>{market.label}</strong><span> · {interval.toUpperCase()}</span><span className="ohlc">{latest ? ` O ${formatPrice(latest.open)}  H ${formatPrice(latest.high)}  L ${formatPrice(latest.low)}  C ${formatPrice(latest.close)}` : ''}</span></div><div className="chart-status">{loading ? <><RefreshCw size={12} className="spin"/> Loading</> : error ? <><WifiOff size={13}/> Feed issue</> : <><Wifi size={13}/> Live connection</>}</div></div>
+          <div className="chart-area"><div ref={chartHost} className="chart-canvas"/>{loading && candles.length === 0 && <div className="chart-overlay"><RefreshCw className="spin" size={22}/><span>Loading market history…</span></div>}{error && candles.length === 0 && <div className="chart-overlay error-overlay"><WifiOff size={22}/><strong>Market data unavailable</strong><span>{error}</span><button onClick={() => { setLoading(true); void loadCandles(symbol, interval).then(setCandles).catch((err: Error) => setError(err.message)).finally(() => setLoading(false)); }}>Try again</button></div>}</div>
+          <div className="chart-bottom"><span><Clock3 size={13}/> {lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : 'Waiting for feed'}</span><span>Scroll to zoom · Drag to pan</span><span>UTC</span></div>
+        </section>
+      </section>
+      <footer className="app-footer"><span>OpenCharts <span className="muted">· Free & open source</span></span><span>Market data provided by Binance public API · Not investment advice</span><span className="footer-status"><span className="connection-dot"/> SYSTEM NORMAL</span></footer>
+      <div className="attribution">Charts powered by TradingView Lightweight Charts™ · <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a></div>
+    </main>
+  );
+}
+
+export default App;
