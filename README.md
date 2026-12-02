@@ -2,6 +2,8 @@
 
 # 📈 OpenCharts
 
+> **Khansari deployment fork:** This repository packages the upstream [OpenCharts project](https://github.com/dylanpersonguy/OpenCharts) for independent hosting and future customization. The upstream MIT license and third-party notices are retained. The hosted app defaults to the built-in demo/paper-trading adapter; no wallet or live-trading credentials are configured.
+
 **An open-source trading terminal that runs entirely in your browser — no backend to run, no signup, no API keys.**
 
 Advanced charting · full drawing-tool suite · 8 indicators · session replay · watchlist · depth-of-market · order ticket · built-in paper-trading engine, seeded with **real** market history.
