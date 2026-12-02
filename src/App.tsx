@@ -62,7 +62,7 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let timer: number | undefined;
     const refresh = async (initial = false) => {
       if (initial) setLoading(true);
       try {
@@ -78,8 +78,8 @@ function App() {
       }
     };
     void refresh(true);
-    timer = setInterval(() => void refresh(), 15000);
-    return () => { active = false; if (timer) clearInterval(timer); };
+    timer = window.setInterval(() => { void refresh(); }, 15000);
+    return () => { active = false; if (timer !== undefined) window.clearInterval(timer); };
   }, [symbol, interval]);
 
   useEffect(() => {
