@@ -16,3 +16,5 @@
 .chart-area:has(.drawing-hint) .chart-canvas{cursor:crosshair}
 
 .chart-type-menu{width:190px}.chart-type-symbol{width:12px;text-align:center;color:#7fb8f2;font-size:13px}
+
+.bb-swatch{background:#e6a84b}.vwap-swatch{background:#28c6b5}
