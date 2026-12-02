@@ -10,7 +10,7 @@ OpenCharts is a browser-based charting workspace built with React, TypeScript, V
 
 - Responsive dark trading-terminal workspace.
 - Interactive candlestick, line, and area chart styles with pan, zoom, crosshair, and price/time scales.
-- Toggleable SMA 20 and EMA 50 overlays, calculated from the loaded candle history.
+- Toggleable SMA 20, EMA 50, Bollinger Bands (20, 2), and session VWAP overlays, calculated from candle and volume history.
 - Interactive trendline drawing by selecting two chart points.
 - Horizontal support/resistance price level at the current market price, with clear-all drawings.
 - Market and timeframe switching.
