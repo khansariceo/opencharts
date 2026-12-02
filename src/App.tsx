@@ -9,7 +9,7 @@ import {
   Wifi, WifiOff,
 } from 'lucide-react';
 
-type Candle = { time: UTCTimestamp; open: number; high: number; low: number; close: number };
+type Candle = { time: UTCTimestamp; open: number; high: number; low: number; close: number; volume: number };
 type Market = { symbol: string; label: string; name: string };
 const markets: Market[] = [
   { symbol: 'BTCUSDT', label: 'BTC / USDT', name: 'Bitcoin' },
@@ -36,7 +36,7 @@ async function loadCandles(symbol: string, interval: string): Promise<Candle[]> 
   const rows: unknown[][] = await response.json();
   return rows.map((row) => ({
     time: Math.floor(Number(row[0]) / 1000) as UTCTimestamp,
-    open: Number(row[1]), high: Number(row[2]), low: Number(row[3]), close: Number(row[4]),
+    open: Number(row[1]), high: Number(row[2]), low: Number(row[3]), close: Number(row[4]), volume: Number(row[5]),
   }));
 }
 
@@ -50,6 +50,8 @@ function App() {
   const [search, setSearch] = useState('');
   const [showSma, setShowSma] = useState(false);
   const [showEma, setShowEma] = useState(false);
+  const [showBollinger, setShowBollinger] = useState(false);
+  const [showVwap, setShowVwap] = useState(false);
   const [indicatorsOpen, setIndicatorsOpen] = useState(false);
   const [chartType, setChartType] = useState<'candles' | 'line' | 'area'>('candles');
   const [chartTypeOpen, setChartTypeOpen] = useState(false);
@@ -62,6 +64,10 @@ function App() {
   const areaChartRef = useRef<ISeriesApi<'Area'> | null>(null);
   const smaRef = useRef<ISeriesApi<'Line'> | null>(null);
   const emaRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbUpperRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbMiddleRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbLowerRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const vwapRef = useRef<ISeriesApi<'Line'> | null>(null);
   const drawingModeRef = useRef<'none' | 'trendline'>('none');
   const pendingPointRef = useRef<{ time: UTCTimestamp; value: number } | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
@@ -118,12 +124,20 @@ function App() {
     const areaChart = chart.addSeries(AreaSeries, { lineColor: '#45a7ff', topColor: '#45a7ff55', bottomColor: '#45a7ff05', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: false, title: 'Area' });
     const sma = chart.addSeries(LineSeries, { color: '#f5b942', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: showSma, title: 'SMA 20' });
     const ema = chart.addSeries(LineSeries, { color: '#8b7cff', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: showEma, title: 'EMA 50' });
+    const bbUpper = chart.addSeries(LineSeries, { color: '#e6a84b', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, visible: showBollinger, title: 'BB Upper' });
+    const bbMiddle = chart.addSeries(LineSeries, { color: '#e6a84b', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: showBollinger, title: 'BB Basis' });
+    const bbLower = chart.addSeries(LineSeries, { color: '#e6a84b', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, visible: showBollinger, title: 'BB Lower' });
+    const vwap = chart.addSeries(LineSeries, { color: '#28c6b5', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: showVwap, title: 'VWAP' });
     chartRef.current = chart;
     seriesRef.current = series;
     lineChartRef.current = lineChart;
     areaChartRef.current = areaChart;
     smaRef.current = sma;
     emaRef.current = ema;
+    bbUpperRef.current = bbUpper;
+    bbMiddleRef.current = bbMiddle;
+    bbLowerRef.current = bbLower;
+    vwapRef.current = vwap;
     chart.subscribeClick((param) => {
       if (drawingModeRef.current !== 'trendline' || !param.point || !param.time) return;
       const price = series.coordinateToPrice(param.point.y);
@@ -145,7 +159,7 @@ function App() {
     });
     const observer = new ResizeObserver(() => chart.timeScale().fitContent());
     observer.observe(chartHost.current);
-    return () => { observer.disconnect(); chart.remove(); priceLinesRef.current = []; drawingSeriesRef.current = []; pendingPointRef.current = null; chartRef.current = null; seriesRef.current = null; lineChartRef.current = null; areaChartRef.current = null; smaRef.current = null; emaRef.current = null; };
+    return () => { observer.disconnect(); chart.remove(); priceLinesRef.current = []; drawingSeriesRef.current = []; pendingPointRef.current = null; chartRef.current = null; seriesRef.current = null; lineChartRef.current = null; areaChartRef.current = null; smaRef.current = null; emaRef.current = null; bbUpperRef.current = null; bbMiddleRef.current = null; bbLowerRef.current = null; vwapRef.current = null; };
   }, []);
 
   useEffect(() => {
@@ -166,6 +180,37 @@ function App() {
     }).slice(49);
     smaRef.current?.setData(smaData);
     emaRef.current?.setData(emaData);
+    const bbUpper = candles.slice(19).map((candle, index) => {
+      const window = candles.slice(index, index + 20);
+      const mean = window.reduce((sum, item) => sum + item.close, 0) / 20;
+      const variance = window.reduce((sum, item) => sum + (item.close - mean) ** 2, 0) / 20;
+      return { time: candle.time, value: mean + 2 * Math.sqrt(variance) };
+    });
+    const bbMiddle = candles.slice(19).map((candle, index) => ({
+      time: candle.time,
+      value: candles.slice(index, index + 20).reduce((sum, item) => sum + item.close, 0) / 20,
+    }));
+    const bbLower = candles.slice(19).map((candle, index) => {
+      const window = candles.slice(index, index + 20);
+      const mean = window.reduce((sum, item) => sum + item.close, 0) / 20;
+      const variance = window.reduce((sum, item) => sum + (item.close - mean) ** 2, 0) / 20;
+      return { time: candle.time, value: mean - 2 * Math.sqrt(variance) };
+    });
+    let sessionDay = -1;
+    let cumulativeVolume = 0;
+    let cumulativePriceVolume = 0;
+    const vwapData = candles.map((candle) => {
+      const day = Math.floor(Number(candle.time) / 86400);
+      if (day !== sessionDay) { sessionDay = day; cumulativeVolume = 0; cumulativePriceVolume = 0; }
+      const typicalPrice = (candle.high + candle.low + candle.close) / 3;
+      cumulativeVolume += candle.volume;
+      cumulativePriceVolume += typicalPrice * candle.volume;
+      return { time: candle.time, value: cumulativeVolume ? cumulativePriceVolume / cumulativeVolume : typicalPrice };
+    });
+    bbUpperRef.current?.setData(bbUpper);
+    bbMiddleRef.current?.setData(bbMiddle);
+    bbLowerRef.current?.setData(bbLower);
+    vwapRef.current?.setData(vwapData);
     chartRef.current?.timeScale().fitContent();
   }, [candles]);
 
@@ -184,6 +229,16 @@ function App() {
   useEffect(() => {
     emaRef.current?.applyOptions({ visible: showEma });
   }, [showEma]);
+
+  useEffect(() => {
+    bbUpperRef.current?.applyOptions({ visible: showBollinger });
+    bbMiddleRef.current?.applyOptions({ visible: showBollinger });
+    bbLowerRef.current?.applyOptions({ visible: showBollinger });
+  }, [showBollinger]);
+
+  useEffect(() => {
+    vwapRef.current?.applyOptions({ visible: showVwap });
+  }, [showVwap]);
 
   return (
     <main className="app-shell">
@@ -217,13 +272,13 @@ function App() {
           <div className="chart-toolbar">
             <div className="timeframes">{intervals.map((item) => <button key={item.value} onClick={() => setInterval(item.value)} className={interval === item.value ? 'timeframe active' : 'timeframe'}>{item.label}</button>)}</div>
             <div className="toolbar-separator"/>
-            <button className={drawingMode === 'none' ? "tool-button active" : "tool-button"} title="Crosshair" onClick={() => { setDrawingMode('none'); pendingPointRef.current = null; setDrawingHint(''); }}><Crosshair size={16}/></button><button className={drawingMode === 'trendline' ? "tool-button active" : "tool-button"} title="Draw trendline: click two points on the chart" onClick={() => { pendingPointRef.current = null; setDrawingMode('trendline'); setDrawingHint('Click the first point on the chart'); }}><Slash size={16}/><span>Trendline</span></button><button className="tool-button" title="Add horizontal support/resistance at current price" onClick={() => { if (!latest || !seriesRef.current) return; const line = seriesRef.current.createPriceLine({ price: latest.close, color: '#e5b94c', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Level' }); priceLinesRef.current.push(line); setDrawingHint('Horizontal level added at current price'); }}><Plus size={15}/><span>Level</span></button><button className="tool-button" title="Clear all drawings" onClick={() => { if (seriesRef.current) priceLinesRef.current.forEach((line) => seriesRef.current?.removePriceLine(line)); priceLinesRef.current = []; drawingSeriesRef.current.forEach((line) => chartRef.current?.removeSeries(line)); drawingSeriesRef.current = []; pendingPointRef.current = null; setDrawingMode('none'); setDrawingHint('Drawings cleared'); }}><Trash2 size={15}/></button><div className="indicator-control"><button className={showSma || showEma ? "tool-button active" : "tool-button"} title="Indicators" onClick={() => setIndicatorsOpen((open) => !open)}><Activity size={16}/><span>Indicators</span><ChevronDown size={12}/></button>{indicatorsOpen && <div className="indicator-menu"><strong>OVERLAYS</strong><button onClick={() => setShowSma((value) => !value)}><span className="indicator-swatch sma-swatch"/>SMA 20 <span className={showSma ? "indicator-check checked" : "indicator-check"}>{showSma ? "✓" : ""}</span></button><button onClick={() => setShowEma((value) => !value)}><span className="indicator-swatch ema-swatch"/>EMA 50 <span className={showEma ? "indicator-check checked" : "indicator-check"}>{showEma ? "✓" : ""}</span></button></div>}</div><div className="indicator-control"><button className="tool-button" title="Chart type" onClick={() => setChartTypeOpen((open) => !open)}><BarChart3 size={16}/><span>{chartType === 'candles' ? 'Candles' : chartType === 'line' ? 'Line' : 'Area'}</span><ChevronDown size={12}/></button>{chartTypeOpen && <div className="indicator-menu chart-type-menu"><strong>CHART STYLE</strong><button onClick={() => { setChartType('candles'); setChartTypeOpen(false); }}><span className="chart-type-symbol">▥</span>Candlesticks <span className={chartType === 'candles' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'candles' ? '✓' : ''}</span></button><button onClick={() => { setChartType('line'); setChartTypeOpen(false); }}><span className="chart-type-symbol">╱</span>Line <span className={chartType === 'line' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'line' ? '✓' : ''}</span></button><button onClick={() => { setChartType('area'); setChartTypeOpen(false); }}><span className="chart-type-symbol">▰</span>Area <span className={chartType === 'area' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'area' ? '✓' : ''}</span></button></div>}</div>
+            <button className={drawingMode === 'none' ? "tool-button active" : "tool-button"} title="Crosshair" onClick={() => { setDrawingMode('none'); pendingPointRef.current = null; setDrawingHint(''); }}><Crosshair size={16}/></button><button className={drawingMode === 'trendline' ? "tool-button active" : "tool-button"} title="Draw trendline: click two points on the chart" onClick={() => { pendingPointRef.current = null; setDrawingMode('trendline'); setDrawingHint('Click the first point on the chart'); }}><Slash size={16}/><span>Trendline</span></button><button className="tool-button" title="Add horizontal support/resistance at current price" onClick={() => { if (!latest || !seriesRef.current) return; const line = seriesRef.current.createPriceLine({ price: latest.close, color: '#e5b94c', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Level' }); priceLinesRef.current.push(line); setDrawingHint('Horizontal level added at current price'); }}><Plus size={15}/><span>Level</span></button><button className="tool-button" title="Clear all drawings" onClick={() => { if (seriesRef.current) priceLinesRef.current.forEach((line) => seriesRef.current?.removePriceLine(line)); priceLinesRef.current = []; drawingSeriesRef.current.forEach((line) => chartRef.current?.removeSeries(line)); drawingSeriesRef.current = []; pendingPointRef.current = null; setDrawingMode('none'); setDrawingHint('Drawings cleared'); }}><Trash2 size={15}/></button><div className="indicator-control"><button className={showSma || showEma || showBollinger || showVwap ? "tool-button active" : "tool-button"} title="Indicators" onClick={() => setIndicatorsOpen((open) => !open)}><Activity size={16}/><span>Indicators</span><ChevronDown size={12}/></button>{indicatorsOpen && <div className="indicator-menu"><strong>OVERLAYS</strong><button onClick={() => setShowSma((value) => !value)}><span className="indicator-swatch sma-swatch"/>SMA 20 <span className={showSma ? "indicator-check checked" : "indicator-check"}>{showSma ? "✓" : ""}</span></button><button onClick={() => setShowEma((value) => !value)}><span className="indicator-swatch ema-swatch"/>EMA 50 <span className={showEma ? "indicator-check checked" : "indicator-check"}>{showEma ? "✓" : ""}</span></button><button onClick={() => setShowBollinger((value) => !value)}><span className="indicator-swatch bb-swatch"/>Bollinger Bands <span className={showBollinger ? "indicator-check checked" : "indicator-check"}>{showBollinger ? "✓" : ""}</span></button><button onClick={() => setShowVwap((value) => !value)}><span className="indicator-swatch vwap-swatch"/>VWAP <span className={showVwap ? "indicator-check checked" : "indicator-check"}>{showVwap ? "✓" : ""}</span></button></div>}</div><div className="indicator-control"><button className="tool-button" title="Chart type" onClick={() => setChartTypeOpen((open) => !open)}><BarChart3 size={16}/><span>{chartType === 'candles' ? 'Candles' : chartType === 'line' ? 'Line' : 'Area'}</span><ChevronDown size={12}/></button>{chartTypeOpen && <div className="indicator-menu chart-type-menu"><strong>CHART STYLE</strong><button onClick={() => { setChartType('candles'); setChartTypeOpen(false); }}><span className="chart-type-symbol">▥</span>Candlesticks <span className={chartType === 'candles' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'candles' ? '✓' : ''}</span></button><button onClick={() => { setChartType('line'); setChartTypeOpen(false); }}><span className="chart-type-symbol">╱</span>Line <span className={chartType === 'line' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'line' ? '✓' : ''}</span></button><button onClick={() => { setChartType('area'); setChartTypeOpen(false); }}><span className="chart-type-symbol">▰</span>Area <span className={chartType === 'area' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'area' ? '✓' : ''}</span></button></div>}</div>
             <div className="toolbar-spacer"/>
             <button className="tool-button" title="Refresh market data" onClick={() => { setLoading(true); void loadCandles(symbol, interval).then(setCandles).catch((err: Error) => setError(err.message)).finally(() => setLoading(false)); }}><RefreshCw size={15}/></button>
             <button className="tool-button" title="Fullscreen" onClick={() => chartHost.current?.requestFullscreen()}><Maximize2 size={15}/></button>
           </div>
 
-          <div className="chart-title-line"><div><strong>{market.label}</strong><span> · {interval.toUpperCase()}</span><span className="active-indicators">{showSma ? "SMA 20 " : ""}{showEma ? "EMA 50" : ""}</span><span className="ohlc">{latest ? ` O ${formatPrice(latest.open)}  H ${formatPrice(latest.high)}  L ${formatPrice(latest.low)}  C ${formatPrice(latest.close)}` : ''}</span></div><div className="chart-status">{loading ? <><RefreshCw size={12} className="spin"/> Loading</> : error ? <><WifiOff size={13}/> Feed issue</> : <><Wifi size={13}/> Live connection</>}</div></div>
+          <div className="chart-title-line"><div><strong>{market.label}</strong><span> · {interval.toUpperCase()}</span><span className="active-indicators">{showSma ? "SMA 20 " : ""}{showEma ? "EMA 50 " : ""}{showBollinger ? "BB(20,2) " : ""}{showVwap ? "VWAP" : ""}</span><span className="ohlc">{latest ? ` O ${formatPrice(latest.open)}  H ${formatPrice(latest.high)}  L ${formatPrice(latest.low)}  C ${formatPrice(latest.close)}` : ''}</span></div><div className="chart-status">{loading ? <><RefreshCw size={12} className="spin"/> Loading</> : error ? <><WifiOff size={13}/> Feed issue</> : <><Wifi size={13}/> Live connection</>}</div></div>
           <div className="chart-area"><div ref={chartHost} className="chart-canvas"/>{drawingHint && <div className="drawing-hint">{drawingHint}<button onClick={() => setDrawingHint('')}>×</button></div>}{loading && candles.length === 0 && <div className="chart-overlay"><RefreshCw className="spin" size={22}/><span>Loading market history…</span></div>}{error && candles.length === 0 && <div className="chart-overlay error-overlay"><WifiOff size={22}/><strong>Market data unavailable</strong><span>{error}</span><button onClick={() => { setLoading(true); void loadCandles(symbol, interval).then(setCandles).catch((err: Error) => setError(err.message)).finally(() => setLoading(false)); }}>Try again</button></div>}</div>
           <div className="chart-bottom"><span><Clock3 size={13}/> {lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : 'Waiting for feed'}</span><span>Scroll to zoom · Drag to pan</span><span>UTC</span></div>
         </section>
