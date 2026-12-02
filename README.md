@@ -6,6 +6,8 @@ OpenCharts is a browser-based charting workspace built with React, TypeScript, V
 
 ## Current foundation
 
+> Build verification: GitHub Actions checks TypeScript and produces the production bundle on every push to `main`.
+
 - Responsive dark trading-terminal workspace.
 - Interactive candlestick charts with pan, zoom, crosshair, and price/time scales.
 - Market and timeframe switching.
