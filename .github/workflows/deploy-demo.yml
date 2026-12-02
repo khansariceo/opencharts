@@ -1,7 +1,7 @@
 name: Deploy demo
 
 # Publishes the terminal to GitHub Pages so the README can link a live demo.
-# Requires Pages to be enabled once, in Settings → Pages → Source: GitHub Actions.
+# Automatically enables Pages for this repository on the first deployment.
 
 on:
   push:
@@ -41,6 +41,8 @@ jobs:
           BASE_PATH: /${{ github.event.repository.name }}/
 
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:
