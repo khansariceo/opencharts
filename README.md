@@ -10,6 +10,7 @@ OpenCharts is a browser-based charting workspace built with React, TypeScript, V
 
 - Responsive dark trading-terminal workspace.
 - Interactive candlestick charts with pan, zoom, crosshair, and price/time scales.
+- Toggleable SMA 20 and EMA 50 overlays, calculated from the loaded candle history.
 - Market and timeframe switching.
 - 500-candle historical OHLC loading from Binance's public spot market API.
 - Automatic market refresh while the page is open.
@@ -39,7 +40,7 @@ Forex, metals (including XAUUSD and XAGUSD), indices, equities, broker connectiv
 ## Roadmap
 
 1. Chart workspace foundation and data-provider abstraction.
-2. Drawing tools, indicators, chart types, and saved layouts.
+2. Drawing tools, expanded indicator library, chart types, and saved layouts.
 3. Watchlists, multi-chart layouts, alerts, and replay.
 4. Provider adapters for crypto, forex, metals, and supported brokers.
 5. Paper trading, portfolio tools, and a custom scripting environment.
