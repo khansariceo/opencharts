@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CandlestickSeries, ColorType, CrosshairMode, LineSeries, createChart,
+  AreaSeries, CandlestickSeries, ColorType, CrosshairMode, LineSeries, createChart,
   type IChartApi, type IPriceLine, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
 import {
@@ -51,11 +51,15 @@ function App() {
   const [showSma, setShowSma] = useState(false);
   const [showEma, setShowEma] = useState(false);
   const [indicatorsOpen, setIndicatorsOpen] = useState(false);
+  const [chartType, setChartType] = useState<'candles' | 'line' | 'area'>('candles');
+  const [chartTypeOpen, setChartTypeOpen] = useState(false);
   const [drawingMode, setDrawingMode] = useState<'none' | 'trendline'>('none');
   const [drawingHint, setDrawingHint] = useState('');
   const chartHost = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const lineChartRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const areaChartRef = useRef<ISeriesApi<'Area'> | null>(null);
   const smaRef = useRef<ISeriesApi<'Line'> | null>(null);
   const emaRef = useRef<ISeriesApi<'Line'> | null>(null);
   const drawingModeRef = useRef<'none' | 'trendline'>('none');
@@ -110,10 +114,14 @@ function App() {
       borderUpColor: '#16c784', borderDownColor: '#ea3943',
       wickUpColor: '#16c784', wickDownColor: '#ea3943',
     });
+    const lineChart = chart.addSeries(LineSeries, { color: '#45a7ff', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: false, title: 'Close' });
+    const areaChart = chart.addSeries(AreaSeries, { lineColor: '#45a7ff', topColor: '#45a7ff55', bottomColor: '#45a7ff05', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: false, title: 'Area' });
     const sma = chart.addSeries(LineSeries, { color: '#f5b942', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: showSma, title: 'SMA 20' });
     const ema = chart.addSeries(LineSeries, { color: '#8b7cff', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, visible: showEma, title: 'EMA 50' });
     chartRef.current = chart;
     seriesRef.current = series;
+    lineChartRef.current = lineChart;
+    areaChartRef.current = areaChart;
     smaRef.current = sma;
     emaRef.current = ema;
     chart.subscribeClick((param) => {
@@ -137,12 +145,15 @@ function App() {
     });
     const observer = new ResizeObserver(() => chart.timeScale().fitContent());
     observer.observe(chartHost.current);
-    return () => { observer.disconnect(); chart.remove(); priceLinesRef.current = []; drawingSeriesRef.current = []; pendingPointRef.current = null; chartRef.current = null; seriesRef.current = null; smaRef.current = null; emaRef.current = null; };
+    return () => { observer.disconnect(); chart.remove(); priceLinesRef.current = []; drawingSeriesRef.current = []; pendingPointRef.current = null; chartRef.current = null; seriesRef.current = null; lineChartRef.current = null; areaChartRef.current = null; smaRef.current = null; emaRef.current = null; };
   }, []);
 
   useEffect(() => {
     if (!seriesRef.current || candles.length === 0) return;
     seriesRef.current.setData(candles);
+    const closeData = candles.map((candle) => ({ time: candle.time, value: candle.close }));
+    lineChartRef.current?.setData(closeData);
+    areaChartRef.current?.setData(closeData);
     const smaData = candles.slice(19).map((candle, index) => ({
       time: candle.time,
       value: candles.slice(index, index + 20).reduce((sum, item) => sum + item.close, 0) / 20,
@@ -159,6 +170,12 @@ function App() {
   }, [candles]);
 
   useEffect(() => { drawingModeRef.current = drawingMode; }, [drawingMode]);
+
+  useEffect(() => {
+    seriesRef.current?.applyOptions({ visible: chartType === 'candles' });
+    lineChartRef.current?.applyOptions({ visible: chartType === 'line' });
+    areaChartRef.current?.applyOptions({ visible: chartType === 'area' });
+  }, [chartType]);
 
   useEffect(() => {
     smaRef.current?.applyOptions({ visible: showSma });
@@ -200,7 +217,7 @@ function App() {
           <div className="chart-toolbar">
             <div className="timeframes">{intervals.map((item) => <button key={item.value} onClick={() => setInterval(item.value)} className={interval === item.value ? 'timeframe active' : 'timeframe'}>{item.label}</button>)}</div>
             <div className="toolbar-separator"/>
-            <button className={drawingMode === 'none' ? "tool-button active" : "tool-button"} title="Crosshair" onClick={() => { setDrawingMode('none'); pendingPointRef.current = null; setDrawingHint(''); }}><Crosshair size={16}/></button><button className={drawingMode === 'trendline' ? "tool-button active" : "tool-button"} title="Draw trendline: click two points on the chart" onClick={() => { pendingPointRef.current = null; setDrawingMode('trendline'); setDrawingHint('Click the first point on the chart'); }}><Slash size={16}/><span>Trendline</span></button><button className="tool-button" title="Add horizontal support/resistance at current price" onClick={() => { if (!latest || !seriesRef.current) return; const line = seriesRef.current.createPriceLine({ price: latest.close, color: '#e5b94c', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Level' }); priceLinesRef.current.push(line); setDrawingHint('Horizontal level added at current price'); }}><Plus size={15}/><span>Level</span></button><button className="tool-button" title="Clear all drawings" onClick={() => { if (seriesRef.current) priceLinesRef.current.forEach((line) => seriesRef.current?.removePriceLine(line)); priceLinesRef.current = []; drawingSeriesRef.current.forEach((line) => chartRef.current?.removeSeries(line)); drawingSeriesRef.current = []; pendingPointRef.current = null; setDrawingMode('none'); setDrawingHint('Drawings cleared'); }}><Trash2 size={15}/></button><div className="indicator-control"><button className={showSma || showEma ? "tool-button active" : "tool-button"} title="Indicators" onClick={() => setIndicatorsOpen((open) => !open)}><Activity size={16}/><span>Indicators</span><ChevronDown size={12}/></button>{indicatorsOpen && <div className="indicator-menu"><strong>OVERLAYS</strong><button onClick={() => setShowSma((value) => !value)}><span className="indicator-swatch sma-swatch"/>SMA 20 <span className={showSma ? "indicator-check checked" : "indicator-check"}>{showSma ? "✓" : ""}</span></button><button onClick={() => setShowEma((value) => !value)}><span className="indicator-swatch ema-swatch"/>EMA 50 <span className={showEma ? "indicator-check checked" : "indicator-check"}>{showEma ? "✓" : ""}</span></button></div>}</div><button className="tool-button" title="Chart type"><BarChart3 size={16}/></button>
+            <button className={drawingMode === 'none' ? "tool-button active" : "tool-button"} title="Crosshair" onClick={() => { setDrawingMode('none'); pendingPointRef.current = null; setDrawingHint(''); }}><Crosshair size={16}/></button><button className={drawingMode === 'trendline' ? "tool-button active" : "tool-button"} title="Draw trendline: click two points on the chart" onClick={() => { pendingPointRef.current = null; setDrawingMode('trendline'); setDrawingHint('Click the first point on the chart'); }}><Slash size={16}/><span>Trendline</span></button><button className="tool-button" title="Add horizontal support/resistance at current price" onClick={() => { if (!latest || !seriesRef.current) return; const line = seriesRef.current.createPriceLine({ price: latest.close, color: '#e5b94c', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'Level' }); priceLinesRef.current.push(line); setDrawingHint('Horizontal level added at current price'); }}><Plus size={15}/><span>Level</span></button><button className="tool-button" title="Clear all drawings" onClick={() => { if (seriesRef.current) priceLinesRef.current.forEach((line) => seriesRef.current?.removePriceLine(line)); priceLinesRef.current = []; drawingSeriesRef.current.forEach((line) => chartRef.current?.removeSeries(line)); drawingSeriesRef.current = []; pendingPointRef.current = null; setDrawingMode('none'); setDrawingHint('Drawings cleared'); }}><Trash2 size={15}/></button><div className="indicator-control"><button className={showSma || showEma ? "tool-button active" : "tool-button"} title="Indicators" onClick={() => setIndicatorsOpen((open) => !open)}><Activity size={16}/><span>Indicators</span><ChevronDown size={12}/></button>{indicatorsOpen && <div className="indicator-menu"><strong>OVERLAYS</strong><button onClick={() => setShowSma((value) => !value)}><span className="indicator-swatch sma-swatch"/>SMA 20 <span className={showSma ? "indicator-check checked" : "indicator-check"}>{showSma ? "✓" : ""}</span></button><button onClick={() => setShowEma((value) => !value)}><span className="indicator-swatch ema-swatch"/>EMA 50 <span className={showEma ? "indicator-check checked" : "indicator-check"}>{showEma ? "✓" : ""}</span></button></div>}</div><div className="indicator-control"><button className="tool-button" title="Chart type" onClick={() => setChartTypeOpen((open) => !open)}><BarChart3 size={16}/><span>{chartType === 'candles' ? 'Candles' : chartType === 'line' ? 'Line' : 'Area'}</span><ChevronDown size={12}/></button>{chartTypeOpen && <div className="indicator-menu chart-type-menu"><strong>CHART STYLE</strong><button onClick={() => { setChartType('candles'); setChartTypeOpen(false); }}><span className="chart-type-symbol">▥</span>Candlesticks <span className={chartType === 'candles' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'candles' ? '✓' : ''}</span></button><button onClick={() => { setChartType('line'); setChartTypeOpen(false); }}><span className="chart-type-symbol">╱</span>Line <span className={chartType === 'line' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'line' ? '✓' : ''}</span></button><button onClick={() => { setChartType('area'); setChartTypeOpen(false); }}><span className="chart-type-symbol">▰</span>Area <span className={chartType === 'area' ? 'indicator-check checked' : 'indicator-check'}>{chartType === 'area' ? '✓' : ''}</span></button></div>}</div>
             <div className="toolbar-spacer"/>
             <button className="tool-button" title="Refresh market data" onClick={() => { setLoading(true); void loadCandles(symbol, interval).then(setCandles).catch((err: Error) => setError(err.message)).finally(() => setLoading(false)); }}><RefreshCw size={15}/></button>
             <button className="tool-button" title="Fullscreen" onClick={() => chartHost.current?.requestFullscreen()}><Maximize2 size={15}/></button>
